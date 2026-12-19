@@ -1,10 +1,16 @@
 --[[
-    BLADE BALL - BB INSTINCT DETECTOR V6
+    BLADE BALL - BB INSTINCT DETECTOR V7
     File: BB.lua
     Type: LocalScript
 
     Suggested location (in an experience you own):
       StarterPlayer > StarterPlayerScripts
+
+    V7 additions:
+      * Earlier, latency-aware manual JÁ alert with update-frame compensation.
+      * Clearer ATENÇÃO / JÁ! status text and remaining-contact display.
+      * More conservative one-way ping estimate, with a configurable cap.
+      * Explicitly visual-only: no automated clicks or parry inputs.
 
     V6 additions:
       * Three-way tracking: highest threat, nearest ball, and locked target.
@@ -67,8 +73,9 @@ local CONFIG = {
     ATTENTION_RELEASE_GRACE = 0.10,
 
     PING_COMPENSATION = true,
-    PING_FACTOR = 0.35,
-    MAX_PING_COMPENSATION = 0.065,
+    PING_FACTOR = 0.50, -- approximate one-way share of measured round-trip ping
+    MAX_PING_COMPENSATION = 0.12,
+    FRAME_COMPENSATION = true, -- account for the 30 Hz detector update interval
     PING_REFRESH_INTERVAL = 1.0,
 
     EXTRA_COLLISION_MARGIN = 0.25,
@@ -620,8 +627,20 @@ local function setState(state, eta, detail)
 
     if state == "LIVRE" then
         StatusText.Text = detail or "SEM AMEAÇA"
+    elseif state == "JA" then
+        if eta ~= nil then
+            StatusText.Text = string.format(
+                "JÁ! CLIQUE AGORA  |  %.2fs",
+                math.max(0, eta)
+            )
+        else
+            StatusText.Text = "JÁ! CLIQUE AGORA"
+        end
     elseif eta ~= nil then
-        StatusText.Text = string.format("CONTATO ESTIMADO: %.2fs", math.max(0, eta))
+        StatusText.Text = string.format(
+            "ATENÇÃO  |  CONTATO: %.2fs",
+            math.max(0, eta)
+        )
     else
         StatusText.Text = detail or "TRAJETÓRIA PRÓXIMA"
     end
@@ -1446,7 +1465,14 @@ local function update()
     PingValue.Text = CachedPingMs and string.format("%.0fms", CachedPingMs) or "--"
     SummaryText.Text = string.format("BOLAS: %d  |  RISCO: %d", validCount, threatCount)
 
-    local readyThreshold = CONFIG.READY_TIME + CachedPingCompensation
+    -- READY_TIME is the user-selected reaction lead. Add an estimate of
+    -- one-way network delay and one detector update interval so the visual
+    -- alert is not delayed by the sampling loop itself.
+    local frameCompensation = CONFIG.FRAME_COMPENSATION
+        and CONFIG.UPDATE_INTERVAL or 0
+    local readyThreshold = CONFIG.READY_TIME
+        + CachedPingCompensation
+        + frameCompensation
     local nextState = "LIVRE"
 
     if bestThreatEta ~= nil then
@@ -1503,7 +1529,7 @@ local function update()
         or (CONFIG.TRACK_MODE == "NEAREST" and "BOLA MAIS PRÓXIMA" or "ALVO FIXADO")
     local selectedName = selectedBall and string.sub(selectedBall.Name, 1, 24) or "--"
     DetailsText.Text = string.format(
-        "RASTREAMENTO: %s | FILTRO: %s | ALCANCE: %dst\nALVO: %s | ALINHAMENTO: %s | JÁ: %.2fs | PING COMP.: %.3fs | RISCO: %d",
+        "RASTREAMENTO: %s | FILTRO: %s | ALCANCE: %dst\nALVO: %s | ALINHAMENTO: %s | JÁ: %.2fs | PING COMP.: %.3fs | FRAME: %.3fs | RISCO: %d",
         trackingText,
         CONFIG.FILTER_MODE,
         CONFIG.MAX_TRACK_DISTANCE,
@@ -1511,6 +1537,7 @@ local function update()
         alignment and string.format("%.0f%%", alignment) or "--",
         CONFIG.READY_TIME,
         CachedPingCompensation,
+        frameCompensation,
         threatCount
     )
 end
