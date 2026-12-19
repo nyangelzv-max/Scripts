@@ -105,11 +105,6 @@ if not LocalPlayer then
 	return
 end
 
-if not RunService:IsStudio() then
-	warn("[RatoMapScanner] Execução bloqueada fora do Roblox Studio. Use somente em projetos próprios ou ambientes de teste autorizados.")
-	return
-end
-
 local State = {
 	active = false,
 	paused = false,
